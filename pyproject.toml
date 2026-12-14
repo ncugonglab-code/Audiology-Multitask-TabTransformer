@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=81,<82", "wheel>=0.46"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audiology-public-study"
+version = "0.1.0"
+description = "Public NHANES and OHHR audiology multi-task workflow"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+  "numpy==2.2.6", "pandas==2.3.3", "scikit-learn==1.7.2", "scipy==1.15.3",
+  "torch==2.12.0", "safetensors==0.6.2",
+]
+
+[project.scripts]
+audiology-public-study = "hearing_iomt.public_study:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

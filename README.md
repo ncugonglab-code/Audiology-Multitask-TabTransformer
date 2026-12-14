@@ -1,0 +1,67 @@
+# Public audiology multi-task study
+
+This repository runs an eight-output audiology workflow using the public NHANES and OHHR releases. It prepares the inputs, makes patient-disjoint splits, trains with masked labels and class weights, chooses candidates on validation data, and evaluates the frozen model on held-out patients. The repository specifies the public-data workflow and its evaluation scope. Split identifiers and results are generated locally for these two sources.
+
+## Inputs
+
+Download the original releases to a local directory. Preserve the files as downloaded.
+
+| Source | Required file | Release |
+| --- | --- | --- |
+| NHANES audiometry | `P_AUX.xpt` | [CDC, 2017–March 2020 pre-pandemic](https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/P_AUX.htm) |
+| OHHR audiograms | `data.zip` | [Zenodo, version 1.0.0.0](https://zenodo.org/records/14177903) |
+
+The command verifies file hashes before parsing and reads the OHHR audiogram, line and point tables directly from the ZIP. Keep the original files in a local data folder. See the [CDC data-user agreement](https://www.cdc.gov/nchs/policy/data-user-agreement.html) and the [OHHR release](https://zenodo.org/records/14177903) for citation and use conditions.
+
+## Install and run
+
+Use Python 3.10 in a virtual environment. Install the package from the repository root.
+
+```sh
+python -m pip install .
+audiology-public-study --nhanes inputs/P_AUX.xpt --ohhr inputs/data.zip --output outputs/quick --quick --ablation
+```
+
+The example runs all 15 ablation conditions. Omit `--ablation` to run only the joint model. The quick run uses the full public cohorts, two candidates, one epoch per candidate, and ten patient bootstrap draws. A completed run writes `run_receipt.json` and eight evaluation bundles under `joint/evaluation`. Check the cohort and test counts, zero patient overlap and the candidate-selection flag in the receipt.
+
+For the full public-only settings, omit `--quick` and provide a new output path. This uses 30 validation candidates, up to 100 epochs per candidate, and 1,000 patient bootstrap draws. The default device is CPU. Use `--device cuda` with a compatible CUDA installation. With `--ablation`, each condition uses the same split and the selected configuration. The same command accepts `--seed` to record a different reproducible run seed. Generated outputs include row-level predictions and model files for local analysis.
+
+## Scope and training protocol
+
+The two releases yield 4,195 NHANES participants and 574 OHHR participants. Each examination has 34 feature positions and up to eight labels. These runs estimate performance only for the two public sources. Splits, fitted weights and performance estimates are specific to this cohort.
+
+The patient split targets 70% training, 15% validation and 15% testing. The default seed is 20260910. Each head uses cross-entropy over its observed training labels with class weight `N / (K * n)`, where `N` is the head's training label count, `K` its class count and `n` the training count for that class. Head weights are equal. Training-derived weights are held fixed for refitting and ablations.
+
+Full mode tests the reference configuration first and 29 additional candidates. It uses batch size 64 and early stopping with patience 10. Validation loss selects the epoch and the mean validation Macro-F1 across heads selects the configuration. Preprocessing and model fitting are then repeated on training plus validation data before the held-out evaluation. Quick mode uses a smaller search space for an execution check.
+
+## One-factor-at-a-time sensitivity analysis
+
+Append `--ofat` to run sensitivity analysis after the main validation search. It can run alone after that search or alongside the separate 15-condition ablation suite. For a CPU execution check, use a fresh output directory.
+
+```sh
+audiology-public-study --nhanes inputs/P_AUX.xpt --ohhr inputs/data.zip --output outputs/check --quick --ablation --ofat
+```
+
+For the full public-data analysis, omit `--quick` and choose another output directory. Each run starts from the configuration selected on the public validation split. The suite evaluates the unchanged reference once and then changes one parameter at a time. Values equal to the reference are skipped. All runs share the same patient split, training-derived class weights, input features and seed. Head dropout stays at 0.1.
+
+| Parameter | Full mode | Quick mode |
+| --- | --- | --- |
+| Model dimension | 64, 128, 256 | 8, 16, 32 |
+| Attention heads | 4, 8 | 2, 4 |
+| Encoder layers | 2, 4, 6 | 1, 2, 3 |
+| Feedforward dimension | 128, 256, 512 | 16, 32, 64 |
+| Encoder dropout | 0, 0.1, 0.2, 0.3 | 0, 0.1, 0.2, 0.3 |
+| Learning rate | 0.0001, 0.0003, 0.001 | 0.0001, 0.0003, 0.001 |
+| Weight decay | 0.000001, 0.0001, 0.01 | 0.000001, 0.0001, 0.01 |
+
+The number of settings depends on the selected reference. Check `ofat_conditions` in `run_receipt.json`. Quick mode uses smaller architectures and one epoch to check execution. Use full mode for analysis. The scores describe sensitivity on the two-source cohort. They do not drive model selection.
+
+- `sensitivity/manifest.json` records the reference, each parameter configuration, split hash and paths to evaluations.
+- `sensitivity/summary.csv` reports the changed parameter, its reference and new values, Macro-F1 for each output and the arithmetic mean across all eight outputs.
+- `sensitivity/<condition>/evaluation/<head>/` contains the individual evaluation files.
+
+## Labels and features
+
+- Both sources contribute left and right WHO and ASHA/Clark PTA4 grades. The four frequencies are 500, 1,000, 2,000 and 4,000 Hz. NHANES uses the first 1,000 Hz measurement. Exclude rows with any missing core air-conduction threshold, treating code 888 as unavailable. Encode retained NHANES no-response code 666 as 120 dB HL for these study inputs.
+- OHHR contributes left and right rule-derived hearing loss type. Use threshold lines (`htl`) and retain eight core AC measurements. For the pinned OHHR version, the archived Task 2 subset is reconstructed by the presence of right-ear 500 Hz BC. This criterion describes the study view. The code masks the BC values and type labels for records outside that view. Within the view it applies the original ordered ear-specific AC/BC/ABG rules and masks unclassified labels.
+- NHANES contributes left and right tympanogram type. Map source As and Ad to A, preserve B and C, and mask absent codes. The remaining input features are bilateral AC, BC, ABG, PTA4 and four tympanometry fields per ear. Source-unavailable modalities and labels remain missing so their masks apply during preprocessing and training.
