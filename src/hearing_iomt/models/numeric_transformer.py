@@ -34,6 +34,7 @@ class OriginalNumericTabTransformerBackbone(nn.Module):
 
         self.feature_embedders = nn.ModuleList([nn.Linear(1, d_model) for _ in range(num_features)])
 
+        # This flag controls the entire encoder, including its feed-forward and normalization layers.
         if use_attention:
             layer = nn.TransformerEncoderLayer(
                 d_model=d_model,
@@ -77,6 +78,7 @@ class OriginalNumericTabTransformerBackbone(nn.Module):
             assert self.encoder is not None
             encoded = self.encoder(tokens, src_key_padding_mask=~effective_mask)
         else:
+            # Pool the projected tokens directly, keeping the same feature mask.
             encoded = tokens
         encoded = encoded.masked_fill(~effective_mask.unsqueeze(-1), 0.0)
         denominator = effective_mask.sum(dim=1, keepdim=True).clamp_min(1)

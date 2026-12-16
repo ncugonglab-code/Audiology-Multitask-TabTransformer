@@ -70,6 +70,7 @@ def build_reviewer_ablation_plan(
         add("without_pta", set(all_groups - {"pta"}))
     else:
         skipped["without_pta"] = "not applicable; PTA is absent or the only feature group"
+    # The historical condition name denotes a full encoder bypass with all input features.
     add("without_attention", set(all_groups), attention=False)
     add("single_task", set(all_groups), joint=False)
     add("joint_mtl", set(all_groups), joint=True)

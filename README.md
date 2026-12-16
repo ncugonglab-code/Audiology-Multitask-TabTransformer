@@ -34,6 +34,12 @@ The patient split targets 70% training, 15% validation and 15% testing. The defa
 
 Full mode tests the reference configuration first and 29 additional candidates. It uses batch size 64 and early stopping with patience 10. Validation loss selects the epoch and the mean validation Macro-F1 across heads selects the configuration. Preprocessing and model fitting are then repeated on training plus validation data before the held-out evaluation. Quick mode uses a smaller search space for an execution check.
 
+## Transformer encoder ablation
+
+In the 15-condition suite, compare `full_model` with `without_attention` to measure the effect of the **whole Transformer encoder**. The name `without_attention` is retained for compatibility with existing configurations and result directories.
+
+With `use_attention=False`, the model passes the projected feature tokens directly to masked mean pooling. This bypasses self-attention, the feed-forward networks, residual connections and normalization inside the encoder. Both conditions retain the same input features, per-feature linear projections, masking, pooling and eight classification heads. The score difference therefore measures the joint effect of the encoder components and cannot isolate self-attention alone.
+
 ## One-factor-at-a-time sensitivity analysis
 
 Append `--ofat` to run sensitivity analysis after the main validation search. It can run alone after that search or alongside the separate 15-condition ablation suite. For a CPU execution check, use a fresh output directory.
