@@ -176,6 +176,7 @@ _ARCHITECTURE_KEYS = {
     "dim_feedforward",
     "dropout",
     "use_attention",
+    "retain_ffn",
     "head_dropout",
 }
 

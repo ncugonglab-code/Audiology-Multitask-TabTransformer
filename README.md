@@ -38,7 +38,22 @@ Full mode tests the reference configuration first and 29 additional candidates. 
 
 In the 15-condition suite, compare `full_model` with `without_attention` to measure the effect of the **whole Transformer encoder**. The name `without_attention` is retained for compatibility with existing configurations and result directories.
 
-With `use_attention=False`, the model passes the projected feature tokens directly to masked mean pooling. This bypasses self-attention, the feed-forward networks, residual connections and normalization inside the encoder. Both conditions retain the same input features, per-feature linear projections, masking, pooling and eight classification heads. The score difference therefore measures the joint effect of the encoder components and cannot isolate self-attention alone.
+With `use_attention=False` and the default `retain_ffn=False` (Fig. 15, row 13), the model passes the projected feature tokens directly to masked mean pooling. This bypasses self-attention, the feed-forward networks, residual connections and normalization inside the encoder. Both conditions retain the same input features, per-feature linear projections, masking, pooling and eight classification heads. The score difference therefore measures the joint effect of the encoder components and cannot isolate self-attention alone.
+
+## Isolating self-attention (Supplementary Table S7-E)
+
+Use `--attention-study` for a separate paired comparison. This leaves the 15 conditions in `--ablation` unchanged.
+
+```sh
+audiology-public-study --nhanes inputs/P_AUX.xpt --ohhr inputs/data.zip --output outputs/attention-check --quick --attention-study
+```
+
+The command selects a configuration once on the public validation split. It holds the split, class weights and selected hyperparameters fixed. For each of three consecutive training seeds starting at `--seed` (default 20260910), it fits two pairs of models: one pair with all 34 features and one with the 26 non-tympanometric features. Each model selects its own epoch on validation data.
+
+* `full` uses the complete Transformer encoder.
+* `without_self_attention` sets `use_attention=False, retain_ffn=True`. Only the self-attention branch contributes zero. The feed-forward layers, residual paths, normalization, feature masks, pooling and eight output heads remain active.
+
+In `attention/summary.csv`, each of the 12 rows reports eight test Macro-F1 scores and their arithmetic mean. Within each seed and feature set, subtract `full` from `without_self_attention` before summarizing the three differences by their mean and sample standard deviation. Omit `--quick` and use a new output directory for the full schedule. This implements the comparison on NHANES and OHHR only. The scores depend on the cohort and training schedule.
 
 ## One-factor-at-a-time sensitivity analysis
 

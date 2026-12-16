@@ -121,6 +121,52 @@ def training_class_weights(frame, split):
     return weights
 
 
+def run_attention_study(root, training, common):
+    """Compare matched post-norm encoders with and without self-attention."""
+    rows = []
+    base_seed = common["random_state"]
+    for seed in range(base_seed, base_seed + 3):
+        for mode in ("all", "no_tymp"):
+            columns = [
+                col for group in sorted(FEATURE_GROUPS)
+                if mode == "all" or group != "tympanometry"
+                for col in FEATURE_GROUPS[group]
+            ]
+            for arm in ("full", "without_self_attention"):
+                enabled = arm == "full"
+                print(f"Attention study: {seed} {mode} {arm}", flush=True)
+                run = run_joint_multitask_study(
+                    root / str(seed) / mode / arm,
+                    **{**common, "random_state": seed},
+                    feature_columns=columns,
+                    model_parameters={
+                        **training["model_parameters"],
+                        "use_attention": enabled, "retain_ffn": not enabled,
+                    },
+                    learning_rate=training["learning_rate"],
+                    weight_decay=training["weight_decay"],
+                    model_name=f"joint_{mode}_{arm}",
+                )
+                scores = {}
+                for head, bundle in run.evaluations.items():
+                    path = bundle.manifest_path
+                    meta = json.loads(path.read_text(encoding="utf-8"))
+                    if meta["split_sha256"] != common["split"].sha256:
+                        raise RuntimeError(f"Split mismatch for {head}")
+                    with path.with_name("overall_metrics.csv").open(encoding="utf-8-sig") as stream:
+                        scores[head] = float(next(csv.DictReader(stream))["macro_f1"])
+                if scores.keys() != CLASSES_BY_HEAD.keys() or not all(0 <= x <= 1 for x in scores.values()):
+                    raise RuntimeError("Expected eight valid Macro-F1 scores")
+                rows.append({
+                    "seed": seed, "features": mode, "arm": arm, **scores,
+                    "mean_macro_f1": sum(scores.values()) / len(scores),
+                })
+    with (root / "summary.csv").open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train and evaluate the joint audiology model on the two public sources.")
     parser.add_argument("--nhanes", type=Path, required=True, help="CDC P_AUX.xpt")
@@ -132,7 +178,11 @@ def main() -> None:
     parser.add_argument("--quick", action="store_true", help="two candidates, one epoch and ten bootstrap draws")
     parser.add_argument("--ablation", action="store_true", help="run the fixed-split 15-condition ablation suite")
     parser.add_argument("--ofat", action="store_true", help="run one-factor-at-a-time sensitivity analysis after selection")
+    parser.add_argument("--attention-study", action="store_true",
+                        help="compare full and attention-disabled encoders across three seeds and two feature sets")
     args = parser.parse_args()
+    if args.attention_study and not 0 <= args.seed <= 2**32 - 30:
+        parser.error("choose a seed between 0 and 4294967266 for the search and paired runs")
     if args.threads < 1:
         parser.error("--threads must be positive")
     if args.device == "cuda" and not torch.cuda.is_available():
@@ -212,6 +262,10 @@ def main() -> None:
         "patient_overlap_count": int(split.audit["overlap_count"].sum()),
         "ablation_conditions_planned": len(plan.specs), "ablation_executed": args.ablation,
     }
+    if args.attention_study:
+        run_attention_study(args.output / "attention", training, common)
+        receipt["attention_summary"] = "attention/summary.csv"
+        receipt["attention_seeds"] = list(range(args.seed, args.seed + 3))
     if args.ofat:
         receipt["ofat_conditions"] = ofat_count
         receipt["ofat_summary"] = "sensitivity/summary.csv"
